@@ -159,6 +159,18 @@ const PetSystem = (() => {
         }
     };
 
+    /** 各宠物对应的 GIF 动图 */
+    const PET_GIFS = {
+        cat: 'cat_anim.gif',
+        dog: 'dog_anim.gif',
+        jellyfish: 'jellyfish_anim.gif',
+        hedgehog: {
+            roll: 'hedgehog_roll.gif',   // 打滚动图（正常点击）
+            curl: 'hedgehog_curl.gif'    // 缩球动图（快速点击）
+        },
+        penguin: 'penguin_anim.gif'
+    };
+
     const STATE = {
         IDLE: 'idle',
         LIGHT: 'light',
@@ -269,6 +281,7 @@ const PetSystem = (() => {
         } else {
             setPetSilent(activePetId);
         }
+        loadPetPosition();
     }
 
     function setPetSilent(petId) {
@@ -302,6 +315,44 @@ const PetSystem = (() => {
     function getAllPets() { return Object.values(PETS); }
     function getCurrentPet() { return currentPet; }
 
+    /**
+     * 在宠物容器上播放 GIF 动图
+     * @param {string} gifSrc - GIF 文件名
+     * @param {number} duration - 播放时长（ms），之后开始淡出
+     */
+    function playGif(gifSrc, duration = 2000) {
+        const petContainer = document.getElementById('petContainer');
+        if (!petContainer || !gifSrc) return;
+
+        // 移除之前的动图覆盖层
+        const existing = petContainer.querySelector('.pet-gif-overlay');
+        if (existing) existing.remove();
+
+        const gif = document.createElement('img');
+        gif.src = IMG_PATH + gifSrc;
+        gif.className = 'pet-gif-overlay';
+        gif.draggable = false;
+        // 加载失败静默忽略
+        gif.onerror = function () { gif.remove(); };
+        petContainer.appendChild(gif);
+
+        // 强制重排以触发进场动画
+        void gif.offsetWidth;
+        gif.classList.add('anim-in');
+
+        // 播放完成后淡出并移除
+        setTimeout(() => {
+            gif.classList.add('anim-out');
+            gif.addEventListener('transitionend', () => {
+                if (gif.parentNode) gif.remove();
+            });
+            // 兜底清理
+            setTimeout(() => {
+                if (gif.parentNode) gif.remove();
+            }, 600);
+        }, duration);
+    }
+
     function handleClick() {
         const now = Date.now();
         lastInteraction = now;
@@ -312,6 +363,26 @@ const PetSystem = (() => {
         } else {
             clickCount = 1;
             clickTimer = now;
+        }
+
+        // 刺猬：根据每分钟点击频率播放不同动图
+        if (currentPet && currentPet.id === 'hedgehog') {
+            if (clickCount > 5) {
+                // 每分钟超过 5 次 → 缩球动图 + REFUSE 状态
+                playGif(PET_GIFS.hedgehog.curl, 2500);
+                setStateInternal(STATE.REFUSE);
+                clickCount = 0;
+                clickTimer = 0;  // 重置计时窗口
+                setTimeout(() => {
+                    if (currentState === STATE.REFUSE) setStateInternal(STATE.IDLE);
+                }, 2500);
+                return;
+            }
+            // 正常点击 → 打滚动图，继续进入 LIGHT 状态
+            playGif(PET_GIFS.hedgehog.roll, 2000);
+        } else if (currentPet) {
+            // 其他宠物：每次点击播放对应动图
+            playGif(PET_GIFS[currentPet.id], 2000);
         }
 
         if (clickCount > 5) {
@@ -431,12 +502,160 @@ const PetSystem = (() => {
 
     let switchPanelVisible = false;
 
+    // ==================== 拖拽位置记忆 ====================
+
+    let dragMoved = false;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let mascotStartLeft = 0;
+    let mascotStartTop = 0;
+    let longPressTimer = null;
+
+    function loadPetPosition() {
+        const settings = Storage.getSettings();
+        const pos = settings.petPosition;
+        const mascot = document.getElementById('petMascot');
+        if (!mascot || !pos || typeof pos.x !== 'number' || typeof pos.y !== 'number') return;
+        mascot.style.right = 'auto';
+        mascot.style.bottom = 'auto';
+        mascot.style.left = `${pos.x}px`;
+        mascot.style.top = `${pos.y}px`;
+        clampPetInViewport();
+    }
+
+    function savePetPosition() {
+        const mascot = document.getElementById('petMascot');
+        if (!mascot) return;
+        const rect = mascot.getBoundingClientRect();
+        Storage.saveSettings({ petPosition: { x: rect.left, y: rect.top } });
+    }
+
+    function clampPetInViewport() {
+        const mascot = document.getElementById('petMascot');
+        if (!mascot) return;
+        const rect = mascot.getBoundingClientRect();
+        const maxX = window.innerWidth - rect.width;
+        const maxY = window.innerHeight - rect.height;
+        let x = rect.left;
+        let y = rect.top;
+        x = Math.max(0, Math.min(x, maxX));
+        y = Math.max(0, Math.min(y, maxY));
+        mascot.style.left = `${x}px`;
+        mascot.style.top = `${y}px`;
+    }
+
+    function initDrag() {
+        const mascot = document.getElementById('petMascot');
+        if (!mascot) return;
+
+        const startDrag = (clientX, clientY) => {
+            dragMoved = false;
+            isDragging = false;
+            dragStartX = clientX;
+            dragStartY = clientY;
+
+            // 把当前位置从 right/bottom 切换成 left/top，便于拖拽计算
+            const rect = mascot.getBoundingClientRect();
+            mascot.style.right = 'auto';
+            mascot.style.bottom = 'auto';
+            mascot.style.left = `${rect.left}px`;
+            mascot.style.top = `${rect.top}px`;
+            mascotStartLeft = rect.left;
+            mascotStartTop = rect.top;
+            mascot.classList.add('dragging');
+        };
+
+        const moveDrag = (clientX, clientY) => {
+            const dx = clientX - dragStartX;
+            const dy = clientY - dragStartY;
+            if (!isDragging && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
+                isDragging = true;
+                dragMoved = true;
+                // 一旦判定为拖拽，取消长按计时器，避免弹出切换面板
+                if (longPressTimer) {
+                    clearTimeout(longPressTimer);
+                    longPressTimer = null;
+                }
+            }
+            if (isDragging) {
+                let x = mascotStartLeft + dx;
+                let y = mascotStartTop + dy;
+                const rect = mascot.getBoundingClientRect();
+                const maxX = window.innerWidth - rect.width;
+                const maxY = window.innerHeight - rect.height;
+                x = Math.max(0, Math.min(x, maxX));
+                y = Math.max(0, Math.min(y, maxY));
+                mascot.style.left = `${x}px`;
+                mascot.style.top = `${y}px`;
+            }
+        };
+
+        const endDrag = () => {
+            mascot.classList.remove('dragging');
+            if (isDragging) {
+                clampPetInViewport();
+                savePetPosition();
+            }
+            isDragging = false;
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+            document.removeEventListener('touchmove', onTouchMove);
+            document.removeEventListener('touchend', onTouchEnd);
+        };
+
+        const onMouseMove = (e) => moveDrag(e.clientX, e.clientY);
+        const onMouseUp = () => endDrag();
+        const onTouchMove = (e) => {
+            if (e.touches.length > 0) {
+                e.preventDefault();
+                moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        };
+        const onTouchEnd = () => endDrag();
+
+        mascot.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            startDrag(e.clientX, e.clientY);
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+        });
+
+        mascot.addEventListener('touchstart', (e) => {
+            if (e.touches.length > 0) {
+                startDrag(e.touches[0].clientX, e.touches[0].clientY);
+                document.addEventListener('touchmove', onTouchMove, { passive: false });
+                document.addEventListener('touchend', onTouchEnd);
+            }
+        }, { passive: true });
+    }
+
     function toggleSwitchPanel() {
         const panel = document.getElementById('petSwitchPanel');
+        const mascot = document.getElementById('petMascot');
         if (!panel) return;
         switchPanelVisible = !switchPanelVisible;
         panel.classList.toggle('show', switchPanelVisible);
         updateSwitchPanel();
+
+        // 若宠物已被拖离默认位置，让切换面板出现在宠物上方
+        if (switchPanelVisible && mascot) {
+            const rect = mascot.getBoundingClientRect();
+            const hasCustomPos = mascot.style.left && mascot.style.top;
+            if (hasCustomPos) {
+                panel.style.right = 'auto';
+                panel.style.left = `${Math.max(12, rect.left)}px`;
+                panel.style.bottom = `${window.innerHeight - rect.top + 10}px`;
+                panel.style.top = 'auto';
+                panel.style.transformOrigin = 'bottom left';
+            } else {
+                panel.style.left = '';
+                panel.style.top = '';
+                panel.style.right = '';
+                panel.style.bottom = '';
+                panel.style.transformOrigin = '';
+            }
+        }
     }
 
     function closeSwitchPanel() {
@@ -524,23 +743,50 @@ const PetSystem = (() => {
 
         const mascot = document.getElementById('petMascot');
         if (mascot) {
+            // 点击：若刚拖拽过则不触发
             mascot.addEventListener('click', (e) => {
                 e.stopPropagation();
+                if (dragMoved) {
+                    dragMoved = false;
+                    return;
+                }
                 handleClick();
             });
 
-            let longPressTimer;
+            // 长按弹出切换面板；initDrag 中的 mousedown/touchstart 会同步启动
             mascot.addEventListener('mousedown', () => {
+                dragMoved = false;
                 longPressTimer = setTimeout(() => toggleSwitchPanel(), 600);
             });
-            mascot.addEventListener('mouseup', () => clearTimeout(longPressTimer));
-            mascot.addEventListener('mouseleave', () => clearTimeout(longPressTimer));
+            mascot.addEventListener('mouseup', () => {
+                if (longPressTimer) {
+                    clearTimeout(longPressTimer);
+                    longPressTimer = null;
+                }
+            });
+            mascot.addEventListener('mouseleave', () => {
+                if (longPressTimer) {
+                    clearTimeout(longPressTimer);
+                    longPressTimer = null;
+                }
+            });
 
             mascot.addEventListener('touchstart', (e) => {
                 e.stopPropagation();
+                dragMoved = false;
                 longPressTimer = setTimeout(() => toggleSwitchPanel(), 600);
             }, { passive: true });
-            mascot.addEventListener('touchend', () => clearTimeout(longPressTimer));
+            mascot.addEventListener('touchend', () => {
+                if (longPressTimer) {
+                    clearTimeout(longPressTimer);
+                    longPressTimer = null;
+                }
+                // 触摸点击由 click 事件统一处理，这里只负责清理长按计时
+                setTimeout(() => { dragMoved = false; }, 50);
+            });
+
+            // 初始化拖拽功能
+            initDrag();
         }
 
         document.addEventListener('click', (e) => {
@@ -549,6 +795,18 @@ const PetSystem = (() => {
                 const p = document.getElementById('petSwitchPanel');
                 if (m && p && !m.contains(e.target) && !p.contains(e.target)) closeSwitchPanel();
             }
+        });
+
+        // 窗口大小变化时，保证宠物不跑出可视区域
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            if (resizeTimer) clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                const mascot = document.getElementById('petMascot');
+                if (mascot && mascot.style.left && mascot.style.top) {
+                    clampPetInViewport();
+                }
+            }, 150);
         });
     }
 

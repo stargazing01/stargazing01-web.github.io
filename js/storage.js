@@ -50,11 +50,17 @@ const Storage = (() => {
     }
 
     /**
-     * 获取指定日期的情绪记录
+     * 获取指定日期的最新情绪记录
      */
     function getMood(dateStr) {
         const data = getAll();
-        return data.moods[dateStr] || null;
+        const entry = data.moods[dateStr];
+        if (!entry) return null;
+        // 兼容旧数据（单对象格式）
+        if (Array.isArray(entry)) {
+            return entry[entry.length - 1] || null;
+        }
+        return entry;
     }
 
     /**
@@ -65,24 +71,27 @@ const Storage = (() => {
     }
 
     /**
-     * 保存情绪记录
+     * 保存情绪记录（支持同一天多次记录）
      */
     function saveMood(moodData) {
         const data = getAll();
         const dateStr = getDateString();
-        if (!data.moods[dateStr]) data.moods[dateStr] = {};
-        data.moods[dateStr] = {
-            ...data.moods[dateStr],
+        if (!data.moods[dateStr]) data.moods[dateStr] = [];
+        // 兼容旧数据（单对象格式）
+        if (!Array.isArray(data.moods[dateStr])) {
+            data.moods[dateStr] = [data.moods[dateStr]];
+        }
+        data.moods[dateStr].push({
             ...moodData,
             savedAt: Date.now()
-        };
+        });
         saveAll(data);
     }
 
     /**
      * 获取情绪历史（用于图表）
      * @param {number} days 天数
-     * @returns {Array} 每日情绪数组
+     * @returns {Array} 每日情绪数组（同一天多次记录取平均值）
      */
     function getMoodHistory(days = 7) {
         const data = getAll();
@@ -91,18 +100,160 @@ const Storage = (() => {
             const d = new Date();
             d.setDate(d.getDate() - i);
             const dateStr = formatDate(d);
-            const entry = data.moods[dateStr];
-            if (entry && entry.moods) {
-                result.push({
-                    date: dateStr,
-                    displayDate: formatDisplayDate(d),
-                    ...entry.moods,
-                    customMoods: entry.customMoods || []
-                });
+            const entries = data.moods[dateStr];
+
+            if (entries) {
+                // 兼容旧数据（单对象格式）
+                const entryList = Array.isArray(entries) ? entries : [entries];
+                const validEntries = entryList.filter(e => e && e.moods);
+
+                if (validEntries.length > 0) {
+                    // 基础情绪取平均值
+                    const moods = {};
+                    BASE_MOODS.forEach(m => {
+                        const sum = validEntries.reduce((s, e) => s + (e.moods[m.id] || 0), 0);
+                        moods[m.id] = Math.round(sum / validEntries.length);
+                    });
+
+                    // 自定义情绪取最后一次
+                    const lastEntry = validEntries[validEntries.length - 1];
+
+                    result.push({
+                        date: dateStr,
+                        displayDate: formatDisplayDate(d),
+                        ...moods,
+                        customMoods: lastEntry.customMoods || []
+                    });
+                } else {
+                    result.push(null);
+                }
             } else {
                 result.push(null);
             }
         }
+        return result;
+    }
+
+    /**
+     * 获取每次记录的详细列表（用于图表：按时间点展开）
+     * @param {number} days 天数
+     * @returns {Array} 每次记录对象（按时间排序）
+     */
+    function getMoodEntries(days = 7) {
+        const data = getAll();
+        const result = [];
+        const cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - days);
+        cutoff.setHours(0, 0, 0, 0);
+
+        Object.keys(data.moods || {}).forEach(dateStr => {
+            const entries = data.moods[dateStr];
+            if (!entries) return;
+            // 兼容旧数据
+            const entryList = Array.isArray(entries) ? entries : [entries];
+            entryList.forEach(e => {
+                if (!e || !e.moods) return;
+                const ts = e.savedAt || Date.now();
+                const d = new Date(ts);
+                // 过滤超出范围的数据
+                if (d < cutoff) return;
+
+                const h = String(d.getHours()).padStart(2, '0');
+                const min = String(d.getMinutes()).padStart(2, '0');
+                const m = d.getMonth() + 1;
+                const day = d.getDate();
+
+                result.push({
+                    date: dateStr,
+                    displayDate: `${m}/${day}`,
+                    timeLabel: `${h}:${min}`,
+                    label: `${m}/${day} ${h}:${min}`,
+                    timestamp: ts,
+                    happy: e.moods.happy || 0,
+                    calm: e.moods.calm || 0,
+                    anxious: e.moods.anxious || 0,
+                    sad: e.moods.sad || 0,
+                    angry: e.moods.angry || 0,
+                    customMoods: e.customMoods || []
+                });
+            });
+        });
+
+        // 按时间排序
+        result.sort((a, b) => a.timestamp - b.timestamp);
+        return result;
+    }
+
+    /**
+     * 删除指定日期的某条情绪记录
+     * @param {string} dateStr 日期 YYYY-MM-DD
+     * @param {number} timestamp 记录时间戳
+     * @returns {boolean} 是否删除成功
+     */
+    function deleteEntry(dateStr, timestamp) {
+        const data = getAll();
+        if (!data.moods[dateStr]) return false;
+        const entries = Array.isArray(data.moods[dateStr]) ? [...data.moods[dateStr]] : [data.moods[dateStr]];
+        const newEntries = entries.filter(e => e.savedAt !== timestamp);
+        if (newEntries.length === entries.length) return false; // 未找到匹配项
+        if (newEntries.length === 0) {
+            delete data.moods[dateStr];
+        } else {
+            data.moods[dateStr] = newEntries;
+        }
+        saveAll(data);
+        return true;
+    }
+
+    /**
+     * 更新指定日期的某条情绪记录
+     * @param {string} dateStr 日期 YYYY-MM-DD
+     * @param {number} timestamp 记录时间戳
+     * @param {object} newData 新的情绪数据
+     * @returns {boolean} 是否更新成功
+     */
+    function updateEntry(dateStr, timestamp, newData) {
+        const data = getAll();
+        if (!data.moods[dateStr]) return false;
+        const entries = Array.isArray(data.moods[dateStr]) ? [...data.moods[dateStr]] : [data.moods[dateStr]];
+        const idx = entries.findIndex(e => e.savedAt === timestamp);
+        if (idx === -1) return false;
+        entries[idx] = { ...newData, savedAt: timestamp };
+        data.moods[dateStr] = entries;
+        saveAll(data);
+        return true;
+    }
+
+    /**
+     * 获取所有情绪记录（平铺列表，按时间倒序）
+     * @param {number} days 获取最近多少天
+     * @returns {Array} 记录数组
+     */
+    function getAllEntries(days = 90) {
+        const data = getAll();
+        const result = [];
+        const cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - days);
+        cutoff.setHours(0, 0, 0, 0);
+
+        Object.keys(data.moods || {}).forEach(dateStr => {
+            const entries = data.moods[dateStr];
+            if (!entries) return;
+            const entryList = Array.isArray(entries) ? entries : [entries];
+            entryList.forEach(e => {
+                if (!e || !e.moods) return;
+                const ts = e.savedAt || Date.now();
+                if (ts < cutoff.getTime()) return;
+                result.push({
+                    date: dateStr,
+                    timestamp: ts,
+                    moods: { ...e.moods },
+                    customMoods: (e.customMoods || []).map(cm => ({ ...cm }))
+                });
+            });
+        });
+
+        result.sort((a, b) => b.timestamp - a.timestamp);
         return result;
     }
 
@@ -163,6 +314,39 @@ const Storage = (() => {
     function getSettings() {
         const data = getAll();
         return data.settings || {};
+    }
+
+    /**
+     * 保存草稿（自动保存，不写入历史记录）
+     */
+    function saveDraft(moodData) {
+        const data = getAll();
+        const dateStr = getDateString();
+        if (!data.drafts) data.drafts = {};
+        data.drafts[dateStr] = {
+            ...moodData,
+            savedAt: Date.now()
+        };
+        saveAll(data);
+    }
+
+    /**
+     * 获取指定日期的草稿
+     */
+    function getDraft(dateStr) {
+        const data = getAll();
+        return data.drafts?.[dateStr] || null;
+    }
+
+    /**
+     * 清除指定日期的草稿
+     */
+    function clearDraft(dateStr) {
+        const data = getAll();
+        if (data.drafts) {
+            delete data.drafts[dateStr];
+            saveAll(data);
+        }
     }
 
     /**
@@ -227,8 +411,15 @@ const Storage = (() => {
         getMood,
         getTodayMood,
         saveMood,
+        saveDraft,
+        getDraft,
+        clearDraft,
         getMoodHistory,
+        getMoodEntries,
         getWordCloudData,
+        getAllEntries,
+        deleteEntry,
+        updateEntry,
         getSettings,
         saveSettings,
         getActivePet,

@@ -20,11 +20,11 @@ const ChartModule = (() => {
     let hiddenMoods = new Set();
 
     /**
-     * 渲染堆叠面积图
+     * 渲染堆叠面积图（按每次记录时间点展开）
      */
     function renderStackedChart(range = 7) {
         currentRange = range;
-        const history = Storage.getMoodHistory(range);
+        const entries = Storage.getMoodEntries(range);
         const container = document.getElementById('stackedChart');
         const svg = d3.select('#chartSvg');
         const empty = document.getElementById('chartEmpty');
@@ -32,9 +32,8 @@ const ChartModule = (() => {
 
         if (!container || svg.empty()) return;
 
-        // 检查是否有数据
-        const hasData = history.some(d => d !== null);
-        if (!hasData) {
+        // 无数据
+        if (entries.length === 0) {
             svg.html('');
             if (empty) empty.style.display = 'block';
             if (legendContainer) legendContainer.innerHTML = '';
@@ -42,24 +41,8 @@ const ChartModule = (() => {
         }
         if (empty) empty.style.display = 'none';
 
-        // 准备数据
-        const data = history.map((d, i) => {
-            if (!d) {
-                return { date: '', happy: 0, calm: 0, anxious: 0, sad: 0, angry: 0, displayDate: '' };
-            }
-            return {
-                date: d.date,
-                displayDate: d.displayDate,
-                happy: d.happy || 0,
-                calm: d.calm || 0,
-                anxious: d.anxious || 0,
-                sad: d.sad || 0,
-                angry: d.angry || 0
-            };
-        });
-
         // 计算百分比（每行总和为100%）
-        const percentData = data.map(d => {
+        const percentData = entries.map(d => {
             const total = MOOD_KEYS.reduce((sum, k) => sum + (d[k] || 0), 0);
             const pct = {};
             if (total === 0) {
@@ -81,7 +64,7 @@ const ChartModule = (() => {
         // SVG 尺寸
         const width = container.clientWidth - 40;
         const height = 300;
-        const margin = { top: 10, right: 45, bottom: 30, left: 45 };
+        const margin = { top: 10, right: 45, bottom: 38, left: 45 };
         const innerW = width - margin.left - margin.right;
         const innerH = height - margin.top - margin.bottom;
 
@@ -92,11 +75,11 @@ const ChartModule = (() => {
 
         const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
 
-        // 比例尺
+        // 比例尺：每个记录一个等距点
         const x = d3.scalePoint()
             .domain(percentData.map((_, i) => i))
             .range([0, innerW])
-            .padding(0.2);
+            .padding(0.15);
 
         const y = d3.scaleLinear()
             .domain([0, 1])
@@ -142,17 +125,41 @@ const ChartModule = (() => {
             .call(g => g.selectAll('.tick line').attr('stroke', '#E8E0D8'))
             .call(g => g.selectAll('.tick text').attr('fill', '#8B7E8A').attr('font-size', '11px'));
 
-        // X轴
-        const xAxis = d3.axisBottom(x)
-            .tickFormat(i => percentData[i]?.displayDate || '')
-            .ticks(Math.min(percentData.length, 7));
+        // X轴：显示日期+时间，记录多时只显示部分避免重叠
+        const total = percentData.length;
+        const maxTicks = Math.max(2, Math.floor(innerW / 55));
+        const step = total <= maxTicks ? 1 : Math.ceil(total / maxTicks);
+        const tickIndices = [];
+        for (let i = 0; i < total; i += step) {
+            tickIndices.push(i);
+        }
+        if (total > 1 && !tickIndices.includes(total - 1)) {
+            tickIndices.push(total - 1);
+        }
 
-        g.append('g')
+        const xAxis = d3.axisBottom(x)
+            .tickFormat(i => {
+                const d = percentData[i];
+                if (!d) return '';
+                return total <= 4 ? d.label : d.timeLabel;
+            })
+            .tickValues(tickIndices);
+
+        const xAxisG = g.append('g')
             .attr('transform', `translate(0,${innerH})`)
             .call(xAxis)
             .call(g => g.select('.domain').attr('stroke', '#E8E0D8'))
             .call(g => g.selectAll('.tick line').attr('stroke', '#E8E0D8'))
-            .call(g => g.selectAll('.tick text').attr('fill', '#8B7E8A').attr('font-size', '11px'));
+            .call(g => g.selectAll('.tick text').attr('fill', '#8B7E8A').attr('font-size', '10px'));
+
+        // 记录多时文字斜放避免重叠
+        if (total > 4) {
+            xAxisG.selectAll('.tick text')
+                .attr('transform', 'rotate(-30)')
+                .attr('text-anchor', 'end')
+                .attr('dx', '-0.3em')
+                .attr('dy', '0.3em');
+        }
 
         // 网格线
         g.append('g')
@@ -196,9 +203,9 @@ const ChartModule = (() => {
                 tooltip.style('opacity', 0);
                 return;
             }
-            const d = data[idx];
+            const d = entries[idx];
             const pd = percentData[idx];
-            if (!d || !d.date) {
+            if (!d) {
                 tooltip.style('opacity', 0);
                 return;
             }
@@ -211,7 +218,7 @@ const ChartModule = (() => {
             ).join('');
 
             tooltip
-                .html(`<div style="font-weight:600;margin-bottom:4px">${d.date}</div>${items}`)
+                .html(`<div style="font-weight:600;margin-bottom:4px">${d.label}</div>${items}`)
                 .style('left', (event.pageX + 12) + 'px')
                 .style('top', (event.pageY - 40) + 'px')
                 .style('opacity', 1);
