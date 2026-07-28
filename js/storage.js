@@ -115,14 +115,34 @@ const Storage = (() => {
                         moods[m.id] = Math.round(sum / validEntries.length);
                     });
 
-                    // 自定义情绪取最后一次
-                    const lastEntry = validEntries[validEntries.length - 1];
+                    // 自定义情绪：当天所有记录按名称聚合（求和），避免后一次记录覆盖前一次
+                    const customAgg = {};
+                    validEntries.forEach(e => {
+                        (e.customMoods || []).forEach(cm => {
+                            const name = (cm.name || '').trim();
+                            if (!name) return;
+                            if (!customAgg[name]) {
+                                customAgg[name] = { ...cm, value: 0 };
+                            }
+                            customAgg[name].value += (cm.value || 0);
+                        });
+                    });
+                    // 多日平均值：用出现该自定义情绪的记录数做除法
+                    const customMoods = Object.values(customAgg).map(cm => {
+                        const appearCount = validEntries.filter(e =>
+                            (e.customMoods || []).some(c => (c.name || '').trim() === cm.name)
+                        ).length;
+                        return {
+                            ...cm,
+                            value: Math.round(cm.value / appearCount)
+                        };
+                    });
 
                     result.push({
                         date: dateStr,
                         displayDate: formatDisplayDate(d),
                         ...moods,
-                        customMoods: lastEntry.customMoods || []
+                        customMoods
                     });
                 } else {
                     result.push(null);

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Batch image-to-video generation reusing buddy-cloud signed API.
-Usage: python gen_i2v.py <token>
+Usage: python gen_i2v.py <token> [start_index]
 """
+import base64
 import importlib.util
 import json
 import os
@@ -16,6 +17,7 @@ bc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bc)
 
 TOKEN = sys.argv[1]
+START = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 
 TASKS = [
     {"out": "猫躺下并打滚露肚皮.mp4", "img": "橘猫.png",
@@ -37,27 +39,40 @@ def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True)
 
 
-def upload_image(path):
+def upload_image_tmpfiles(path):
+    """Fallback: upload to tmpfiles.org, return direct-download URL."""
     with open(path, "rb") as f:
         resp = bc.requests.post(
-            "https://litterbox.catbox.moe/resources/internals/api.php",
-            data={"reqtype": "fileupload", "time": "1h"},
-            files={"fileToUpload": f},
+            "https://tmpfiles.org/api/v1/upload",
+            files={"file": (os.path.basename(path), f)},
             timeout=120,
         )
-    url = resp.text.strip()
-    if not url.startswith("http"):
-        raise RuntimeError(f"upload failed: {url!r}")
+    data = resp.json()
+    url = data["data"]["url"]
+    # convert page URL to direct download URL
+    url = url.replace("https://tmpfiles.org/", "https://tmpfiles.org/dl/")
     return url
 
 
-def submit(prompt, image_url):
+def submit(prompt, img_path):
     cfg = bc._PROVIDER_MAP["video"]
-    body = bc._build_video_body(prompt)
-    body["ImageUrl"] = image_url
-    resp = bc._call_api(bc._DEFAULT_ENDPOINT, cfg["provider"], cfg["service"],
-                        cfg["version"], cfg["submit_action"], body, TOKEN)
-    return resp.get("JobId")
+    body = bc._build_video_body(prompt)  # includes ModelParam Duration=5
+    with open(img_path, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode()
+    body["ImageBase64"] = b64
+    try:
+        resp = bc._call_api(bc._DEFAULT_ENDPOINT, cfg["provider"], cfg["service"],
+                            cfg["version"], cfg["submit_action"], body, TOKEN)
+        return resp.get("JobId")
+    except SystemExit:
+        log("  ImageBase64 rejected, falling back to ImageUrl via tmpfiles ...")
+        url = upload_image_tmpfiles(img_path)
+        log(f"  uploaded -> {url}")
+        body.pop("ImageBase64", None)
+        body["ImageUrl"] = url
+        resp = bc._call_api(bc._DEFAULT_ENDPOINT, cfg["provider"], cfg["service"],
+                            cfg["version"], cfg["submit_action"], body, TOKEN)
+        return resp.get("JobId")
 
 
 def query(job_id):
@@ -74,15 +89,7 @@ def download(url, path):
 
 
 def main():
-    # 1. upload all images
-    for t in TASKS:
-        src = os.path.join(WORKSPACE, t["img"])
-        log(f"uploading {t['img']} ...")
-        t["url"] = upload_image(src)
-        log(f"  -> {t['url']}")
-
-    # 2. submit + poll with max concurrency 2
-    pending = list(TASKS)
+    pending = list(TASKS[START:])
     running = {}
     done, failed = [], []
     while pending or running:
@@ -90,7 +97,7 @@ def main():
             t = pending[0]
             try:
                 log(f"submitting: {t['out']}")
-                job_id = submit(t["prompt"], t["url"])
+                job_id = submit(t["prompt"], os.path.join(WORKSPACE, t["img"]))
                 if not job_id:
                     raise RuntimeError("no JobId returned")
                 running[job_id] = t
