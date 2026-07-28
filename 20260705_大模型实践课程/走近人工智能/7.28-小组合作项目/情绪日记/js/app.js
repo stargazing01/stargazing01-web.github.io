@@ -1,0 +1,472 @@
+/**
+ * 情绪日记 - 主应用控制器
+ * 整合所有模块，处理用户交互
+ */
+
+(function () {
+    'use strict';
+
+    // ==================== 状态管理 ====================
+    const state = {
+        customMoods: [],           // 自定义情绪 [{name, value, color}]
+        currentMoodValues: {},     // 当前滑块值
+        currentTimeRange: 7,
+        theme: 'light',
+    };
+
+    // ==================== 初始化 ====================
+
+    function init() {
+        loadSettings();
+        renderGreeting();
+        renderEmotionSliders();
+        renderTimeTabs();
+        initPet();
+        initSound();
+        loadTodayData();
+        renderCharts();
+        bindEvents();
+    }
+
+    function loadSettings() {
+        const settings = Storage.getSettings();
+        state.theme = settings.theme || 'light';
+        state.currentTimeRange = settings.timeRange || 7;
+        document.documentElement.setAttribute('data-theme', state.theme);
+        updateThemeButton();
+    }
+
+    // ==================== 问候区 ====================
+
+    function renderGreeting() {
+        const title = document.getElementById('greetingTitle');
+        const sub = document.getElementById('greetingSub');
+        if (!title) return;
+
+        const hour = new Date().getHours();
+        let greeting;
+        if (hour < 6) greeting = '夜深了';
+        else if (hour < 9) greeting = '早上好';
+        else if (hour < 12) greeting = '上午好';
+        else if (hour < 14) greeting = '中午好';
+        else if (hour < 18) greeting = '下午好';
+        else if (hour < 22) greeting = '晚上好';
+        else greeting = '夜深了';
+
+        title.textContent = greeting;
+        sub.textContent = '记录一下此刻的心情吧';
+    }
+
+    // ==================== 情绪滑块 ====================
+
+    function renderEmotionSliders() {
+        const container = document.getElementById('slidersContainer');
+        if (!container) return;
+
+        const moods = Storage.BASE_MOODS;
+        container.innerHTML = moods.map(mood => {
+            const value = state.currentMoodValues[mood.id] || 0;
+            return `
+                <div class="mood-slider-item" data-mood="${mood.id}">
+                    <span class="mood-emoji">${mood.emoji}</span>
+                    <div class="mood-info">
+                        <div class="mood-label">${mood.name}</div>
+                        <div class="mood-value" id="val-${mood.id}">${value}/10</div>
+                    </div>
+                    <input type="range" class="mood-slider-input"
+                           id="slider-${mood.id}"
+                           min="0" max="10" value="${value}" step="1"
+                           style="accent-color: ${mood.color}">
+                </div>
+            `;
+        }).join('');
+
+        // 绑定滑块事件
+        moods.forEach(mood => {
+            const slider = document.getElementById(`slider-${mood.id}`);
+            const valDisplay = document.getElementById(`val-${mood.id}`);
+            if (slider) {
+                slider.addEventListener('input', () => {
+                    const val = parseInt(slider.value);
+                    state.currentMoodValues[mood.id] = val;
+                    if (valDisplay) valDisplay.textContent = `${val}/10`;
+                    updateSliderColor(slider, mood.id, val);
+                    autoSaveDraft();
+                });
+                // 初始颜色
+                updateSliderColor(slider, mood.id, state.currentMoodValues[mood.id] || 0);
+            }
+        });
+
+        renderCustomMoods();
+    }
+
+    function updateSliderColor(slider, moodId, value) {
+        const mood = Storage.BASE_MOODS.find(m => m.id === moodId);
+        if (!mood) return;
+
+        // 根据值调整颜色饱和度
+        const alpha = value > 0 ? 0.5 + (value / 10) * 0.5 : 0.3;
+        const colorKey = mood.id;
+        const colors = {
+            happy: `rgba(249,204,185,${alpha})`,
+            calm: `rgba(130,159,191,${alpha})`,
+            anxious: `rgba(118,178,188,${alpha})`,
+            sad: `rgba(169,212,216,${alpha})`,
+            angry: `rgba(219,185,176,${alpha})`,
+        };
+        slider.style.background = `
+            linear-gradient(to right, ${colors[colorKey] || 'var(--color-accent)'} 0%,
+            ${colors[colorKey] || 'var(--color-accent)'} ${(value / 10) * 100}%,
+            var(--color-border) ${(value / 10) * 100}%,
+            var(--color-border) 100%)
+        `;
+    }
+
+    // ==================== 自定义情绪 ====================
+
+    function renderCustomMoods() {
+        const container = document.getElementById('customMoods');
+        if (!container) return;
+
+        if (state.customMoods.length === 0) {
+            container.innerHTML = '';
+            return;
+        }
+
+        container.innerHTML = state.customMoods.map((cm, i) => `
+            <div class="custom-mood-item" data-index="${i}">
+                <input type="text" value="${escapeHtml(cm.name)}" placeholder="情绪名称"
+                       class="custom-mood-name" data-index="${i}" maxlength="6">
+                <input type="range" class="mood-slider-input custom-mood-slider"
+                       min="0" max="10" value="${cm.value}" step="1"
+                       style="accent-color: ${cm.color}">
+                <span class="mood-emoji" style="font-size:1rem">${cm.value}/10</span>
+                <button class="btn-remove-mood" data-index="${i}">✕</button>
+            </div>
+        `).join('');
+
+        // 绑定事件
+        container.querySelectorAll('.custom-mood-name').forEach(input => {
+            input.addEventListener('input', (e) => {
+                const idx = parseInt(e.target.dataset.index);
+                if (state.customMoods[idx]) {
+                    state.customMoods[idx].name = e.target.value;
+                }
+            });
+            input.addEventListener('blur', () => autoSaveDraft());
+        });
+
+        container.querySelectorAll('.custom-mood-slider').forEach(slider => {
+            slider.addEventListener('input', (e) => {
+                const idx = parseInt(e.target.closest('.custom-mood-item').dataset.index);
+                if (state.customMoods[idx]) {
+                    state.customMoods[idx].value = parseInt(e.target.value);
+                    e.target.nextElementSibling.textContent = `${e.target.value}/10`;
+                }
+                autoSaveDraft();
+            });
+        });
+
+        container.querySelectorAll('.btn-remove-mood').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const idx = parseInt(e.target.dataset.index);
+                state.customMoods.splice(idx, 1);
+                renderCustomMoods();
+                autoSaveDraft();
+            });
+        });
+    }
+
+    function addCustomMood() {
+        if (state.customMoods.length >= 6) {
+            showToast('最多添加6个自定义情绪哦');
+            return;
+        }
+        const colorInfo = Storage.getNextCustomColor();
+        state.customMoods.push({
+            name: `情绪${state.customMoods.length + 1}`,
+            value: 0,
+            color: colorInfo.color,
+            light: colorInfo.light,
+        });
+        renderCustomMoods();
+        // 聚焦新输入框
+        const inputs = document.querySelectorAll('.custom-mood-name');
+        if (inputs.length > 0) {
+            inputs[inputs.length - 1].focus();
+            inputs[inputs.length - 1].select();
+        }
+    }
+
+    // ==================== 自动保存草稿 ====================
+
+    let autoSaveTimeout = null;
+    function autoSaveDraft() {
+        if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
+        autoSaveTimeout = setTimeout(() => {
+            Storage.saveMood({
+                moods: { ...state.currentMoodValues },
+                customMoods: state.customMoods.map(cm => ({ name: cm.name, value: cm.value, color: cm.color }))
+            });
+            updatePetComment();
+        }, 500);
+    }
+
+    // ==================== 保存操作 ====================
+
+    function saveMood() {
+        const moodData = {
+            moods: { ...state.currentMoodValues },
+            customMoods: state.customMoods.filter(cm => cm.name.trim()).map(cm => ({
+                name: cm.name.trim(),
+                value: cm.value,
+                color: cm.color
+            }))
+        };
+
+        Storage.saveMood(moodData);
+
+        // 保存反馈动画
+        const btn = document.getElementById('btnSave');
+        const feedback = document.getElementById('saveFeedback');
+
+        if (btn) {
+            btn.classList.add('saved');
+            btn.textContent = '已保存 ✓';
+            setTimeout(() => {
+                btn.classList.remove('saved');
+                btn.textContent = '保存今日心情';
+            }, 1500);
+        }
+        if (feedback) {
+            feedback.textContent = '今天第一次记录～已经帮你存好啦';
+            feedback.classList.add('show');
+            setTimeout(() => feedback.classList.remove('show'), 2500);
+        }
+
+        // 触发宠物每日总结
+        PetSystem.showDailySummary(moodData);
+        PetSystem.checkMoodTrigger(moodData);
+
+        // 更新评论
+        updatePetComment();
+
+        // 更新图表
+        renderCharts();
+    }
+
+    // ==================== 宠物评论 ====================
+
+    function updatePetComment() {
+        const todayMood = Storage.getTodayMood();
+        const comment = PetSystem.getComment(todayMood);
+        const commentText = document.getElementById('commentText');
+        if (commentText) {
+            commentText.textContent = comment;
+        }
+    }
+
+    // ==================== 宠物系统 ====================
+
+    function initPet() {
+        PetSystem.init((petState, pet) => {
+            // 状态变化回调（可用于扩展）
+            if (petState === 'daily' || petState === 'deep') {
+                updatePetComment();
+            }
+        });
+        PetSystem.bindGlobalEvents();
+    }
+
+    // ==================== 音效 ====================
+
+    function initSound() {
+        AudioModule.init();
+
+        const btnSound = document.getElementById('btnSound');
+        if (btnSound) {
+            btnSound.addEventListener('click', () => {
+                const panel = document.getElementById('soundPanel');
+                panel.classList.toggle('show');
+            });
+        }
+
+        // 音效选项
+        document.querySelectorAll('.sound-option').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.sound-option').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                AudioModule.playSound(btn.dataset.sound);
+            });
+        });
+
+        // 音量滑块
+        const volSlider = document.getElementById('soundVolume');
+        const volValue = document.getElementById('volumeValue');
+        if (volSlider) {
+            volSlider.addEventListener('input', () => {
+                const val = parseInt(volSlider.value);
+                if (volValue) volValue.textContent = val;
+                AudioModule.setVolume(val);
+            });
+        }
+
+        // 恢复上次音效选项高亮
+        const settings = Storage.getSettings();
+        const lastSound = settings.sound || 'none';
+        document.querySelectorAll('.sound-option').forEach(btn => {
+            if (btn.dataset.sound === lastSound) {
+                btn.classList.add('active');
+            } else {
+                btn.classList.remove('active');
+            }
+        });
+
+        // 点击外部关闭面板
+        document.addEventListener('click', (e) => {
+            const panel = document.getElementById('soundPanel');
+            const btnSound = document.getElementById('btnSound');
+            if (panel && panel.classList.contains('show') &&
+                !panel.contains(e.target) && !btnSound.contains(e.target)) {
+                panel.classList.remove('show');
+            }
+        });
+    }
+
+    // ==================== 图表 ====================
+
+    function renderCharts() {
+        ChartModule.renderStackedChart(state.currentTimeRange);
+        ChartModule.renderWordCloud(state.currentTimeRange);
+    }
+
+    function renderTimeTabs() {
+        const tabs = document.querySelectorAll('.time-tabs .tab');
+        tabs.forEach(tab => {
+            tab.classList.toggle('active', parseInt(tab.dataset.range) === state.currentTimeRange);
+        });
+    }
+
+    // ==================== 加载今日数据 ====================
+
+    function loadTodayData() {
+        const todayMood = Storage.getTodayMood();
+        if (todayMood) {
+            // 恢复基础情绪值
+            if (todayMood.moods) {
+                state.currentMoodValues = { ...todayMood.moods };
+            }
+            // 恢复自定义情绪
+            if (todayMood.customMoods && Array.isArray(todayMood.customMoods)) {
+                state.customMoods = todayMood.customMoods.map((cm, i) => {
+                    // 优先使用已保存的颜色，否则按索引取预设色
+                    const colorInfo = Storage.CUSTOM_COLORS[i % Storage.CUSTOM_COLORS.length];
+                    return {
+                        ...cm,
+                        color: cm.color || colorInfo.color,
+                        light: cm.light || colorInfo.light
+                    };
+                });
+            }
+            // 重新渲染滑块（显示已保存值）
+            renderEmotionSliders();
+        }
+        updatePetComment();
+    }
+
+    // ==================== 主题切换 ====================
+
+    function toggleTheme() {
+        state.theme = state.theme === 'light' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', state.theme);
+        Storage.saveSettings({ theme: state.theme });
+        updateThemeButton();
+        renderCharts();
+    }
+
+    function updateThemeButton() {
+        const btn = document.getElementById('btnTheme');
+        if (btn) {
+            btn.textContent = state.theme === 'light' ? '🌓' : '☀️';
+        }
+    }
+
+    // ==================== Toast 提示 ====================
+
+    function showToast(message, duration = 2000) {
+        const toast = document.getElementById('toast');
+        if (!toast) return;
+        toast.textContent = message;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), duration);
+    }
+
+    // ==================== 事件绑定 ====================
+
+    function bindEvents() {
+        // 保存按钮
+        const btnSave = document.getElementById('btnSave');
+        if (btnSave) {
+            btnSave.addEventListener('click', saveMood);
+        }
+
+        // 添加自定义情绪
+        const btnAddMood = document.getElementById('btnAddMood');
+        if (btnAddMood) {
+            btnAddMood.addEventListener('click', addCustomMood);
+        }
+
+        // 时间范围切换
+        document.querySelectorAll('.time-tabs .tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                state.currentTimeRange = parseInt(tab.dataset.range);
+                Storage.saveSettings({ timeRange: state.currentTimeRange });
+                renderTimeTabs();
+                renderCharts();
+            });
+        });
+
+        // 主题切换
+        const btnTheme = document.getElementById('btnTheme');
+        if (btnTheme) {
+            btnTheme.addEventListener('click', toggleTheme);
+        }
+
+        // 窗口大小变化时重新渲染图表
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            if (resizeTimer) clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => renderCharts(), 300);
+        });
+
+        // Ctrl+S 快捷键保存
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                e.preventDefault();
+                saveMood();
+            }
+        });
+
+        // 每日首次打开提示
+        const today = Storage.getDateString();
+        const todayMood = Storage.getMood(today);
+        if (!todayMood || !todayMood.moods || Object.values(todayMood.moods || {}).every(v => v === 0)) {
+            setTimeout(() => {
+                showToast('今天第一次记录～调整滑块然后保存吧', 3000);
+            }, 500);
+        }
+    }
+
+    // ==================== 工具函数 ====================
+
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    // ==================== 启动应用 ====================
+
+    document.addEventListener('DOMContentLoaded', init);
+})();

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>情绪日记 - 每日心情记录</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/pets.css">
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+</head>
+<body>
+    <!-- 顶部导航 -->
+    <header class="app-header">
+        <div class="header-left">
+            <h1 class="app-title">情绪日记</h1>
+            <span class="app-subtitle">每天记录，看见自己的情绪</span>
+        </div>
+        <div class="header-right">
+            <button class="btn-icon" id="btnChangePet" title="更换宠物">🔄</button>
+            <button class="btn-icon" id="btnSound" title="环境音效">🔇</button>
+            <button class="btn-icon" id="btnTheme" title="切换主题">🌓</button>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="app-main">
+        <!-- 左栏：情绪输入区 -->
+        <section class="panel panel-input" id="inputPanel">
+            <!-- 问候区 -->
+            <div class="greeting" id="greeting">
+                <div class="greeting-avatar" id="greetingAvatar">
+                <div class="pet-img-box" id="greetingPetArt" data-class="pet-img-greeting"></div>
+                </div>
+                <div class="greeting-text">
+                    <h2 id="greetingTitle">下午好</h2>
+                    <p id="greetingSub">记录一下此刻的心情吧</p>
+                </div>
+            </div>
+
+            <!-- 情绪滑块列表 -->
+            <div class="mood-sliders" id="moodSliders">
+                <h3 class="section-title">今日情绪</h3>
+                <div class="sliders-container" id="slidersContainer">
+                    <!-- 动态生成 -->
+                </div>
+
+                <!-- 自定义情绪 -->
+                <div class="custom-mood-section">
+                    <h4 class="subsection-title">自定义情绪</h4>
+                    <div class="custom-moods" id="customMoods"></div>
+                    <button class="btn-add-mood" id="btnAddMood">+ 添加情绪</button>
+                </div>
+            </div>
+
+            <!-- 保存按钮 -->
+            <div class="save-section">
+                <button class="btn-save" id="btnSave">保存今日心情</button>
+                <span class="save-feedback" id="saveFeedback"></span>
+            </div>
+
+            <!-- 今日简评（吉祥物输出） -->
+            <div class="pet-comment" id="petComment">
+                <div class="pet-comment-avatar" id="commentAvatar">
+                <div class="pet-img-box" id="commentPetArt" data-class="pet-img-comment"></div>
+                </div>
+                <p class="pet-comment-text" id="commentText">记录一下心情吧，我在听～</p>
+            </div>
+        </section>
+
+        <!-- 右栏：可视化区 -->
+        <section class="panel panel-output" id="outputPanel">
+            <!-- 时间范围切换 -->
+            <div class="chart-header">
+                <h3 class="section-title">情绪趋势</h3>
+                <div class="chart-controls">
+                    <div class="time-tabs">
+                        <button class="tab active" data-range="7">7天</button>
+                        <button class="tab" data-range="30">30天</button>
+                        <button class="tab" data-range="90">90天</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 百分比堆叠面积图 -->
+            <div class="chart-container" id="stackedChart">
+                <svg id="chartSvg"></svg>
+                <div class="chart-empty" id="chartEmpty">暂无数据，开始记录你的心情吧</div>
+            </div>
+
+            <!-- 图例 -->
+            <div class="chart-legend" id="chartLegend"></div>
+
+            <!-- 词云区 -->
+            <div class="wordcloud-section">
+                <h3 class="section-title">情绪关键词</h3>
+                <div class="wordcloud-container" id="wordcloud">
+                    <div class="wordcloud-empty" id="wordcloudEmpty">本周还没记录哦，期待你的心情故事</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 宠物吉祥物悬浮区 -->
+    <div class="pet-mascot" id="petMascot">
+        <div class="pet-container" id="petContainer">
+            <div class="pet-img-box" id="petArt" data-class="pet-img-mascot"></div>
+            <div class="pet-bubble" id="petBubble"></div>
+        </div>
+        <div class="pet-name" id="petName">团子</div>
+    </div>
+
+    <!-- 宠物切换面板 -->
+    <div class="pet-switch-panel" id="petSwitchPanel">
+        <div class="pet-switch-header">选择吉祥物</div>
+        <div class="pet-switch-list" id="petSwitchList">
+            <!-- 动态生成 -->
+        </div>
+    </div>
+
+    <!-- ====== 宠物选择页面（全屏） ====== -->
+    <div class="pet-select-overlay" id="petSelectOverlay">
+        <div class="pet-select-dialog">
+            <h2 class="pet-select-title">选择你的心情伙伴</h2>
+            <p class="pet-select-subtitle">挑选一只宠物陪你记录每一天的情绪</p>
+            <div class="pet-select-grid" id="petSelectGrid">
+                <!-- 动态生成卡片 -->
+            </div>
+            <div class="pet-select-actions">
+                <button class="btn-select-cancel" id="btnSelectCancel">返回</button>
+                <button class="btn-select-confirm" id="btnSelectConfirm">确定选择</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 音效控制面板 -->
+    <div class="sound-panel" id="soundPanel">
+        <div class="sound-panel-header">环境音效</div>
+        <div class="sound-options">
+            <button class="sound-option active" data-sound="none">关闭</button>
+            <button class="sound-option" data-sound="whitenoise">白噪声</button>
+            <button class="sound-option" data-sound="rain">雨声</button>
+            <button class="sound-option" data-sound="fire">篝火</button>
+            <button class="sound-option" data-sound="fan">风扇声</button>
+        </div>
+        <div class="sound-volume">
+            <label>音量</label>
+            <input type="range" id="soundVolume" min="0" max="100" value="25">
+            <span id="volumeValue">25</span>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div class="toast" id="toast"></div>
+
+    <script src="js/storage.js"></script>
+    <script src="js/pet.js"></script>
+    <script src="js/chart.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

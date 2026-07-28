@@ -1,0 +1,40 @@
+# macOS 资源叉目录
+__MACOSX/
+.DS_Store
+._*
+
+# 大型软件安装包（超 GitHub 100MB 限制）
+*.dmg
+*.pkg
+*.msix
+*.exe
+
+# 软件安装包目录
+**/软件安装包/
+
+# ZIP 压缩包（模板文件）
+*.zip
+
+# PDF 文档（教学材料，非代码）
+*.pdf
+
+# 根目录重复图片（项目内 images/ 中已存在）
+柴犬.png
+刺猬.jpg
+橘猫.png
+企鹅.png
+水母.png
+d21df3e6fbc3a844f88110bca791c2eb.jpg
+
+# 课程文档
+*.docx
+
+# 编辑器配置
+.vscode/
+.idea/
+
+# Node modules（如有）
+node_modules/
+
+# 日志
+*.log
