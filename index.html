@@ -10,7 +10,7 @@
 </head>
 <body>
     <!-- 顶部导航 -->
-    <header class="app-header">
+    <header class="app-header anim-entrance">
         <div class="header-left">
             <h1 class="app-title">情绪日记</h1>
             <span class="app-subtitle">每天记录，看见自己的情绪</span>
@@ -27,7 +27,7 @@
         <!-- 左栏：情绪输入区 -->
         <section class="panel panel-input" id="inputPanel">
             <!-- 问候区 -->
-            <div class="greeting" id="greeting">
+            <div class="greeting anim-entrance" id="greeting">
                 <div class="greeting-avatar" id="greetingAvatar">
                 <div class="pet-img-box" id="greetingPetArt" data-class="pet-img-greeting"></div>
                 </div>
@@ -38,7 +38,7 @@
             </div>
 
             <!-- 情绪滑块列表 -->
-            <div class="mood-sliders" id="moodSliders">
+            <div class="mood-sliders anim-entrance" id="moodSliders">
                 <h3 class="section-title">今日情绪</h3>
                 <div class="sliders-container" id="slidersContainer">
                     <!-- 动态生成 -->
@@ -53,13 +53,13 @@
             </div>
 
             <!-- 保存按钮 -->
-            <div class="save-section">
+            <div class="save-section anim-entrance">
                 <button class="btn-save" id="btnSave">保存今日心情</button>
                 <span class="save-feedback" id="saveFeedback"></span>
             </div>
 
             <!-- 今日简评（吉祥物输出） -->
-            <div class="pet-comment" id="petComment">
+            <div class="pet-comment anim-entrance" id="petComment">
                 <div class="pet-comment-avatar" id="commentAvatar">
                 <div class="pet-img-box" id="commentPetArt" data-class="pet-img-comment"></div>
                 </div>
@@ -70,7 +70,7 @@
         <!-- 右栏：可视化区 -->
         <section class="panel panel-output" id="outputPanel">
             <!-- 时间范围切换 -->
-            <div class="chart-header">
+            <div class="chart-header anim-entrance">
                 <h3 class="section-title">情绪趋势</h3>
                 <div class="chart-controls">
                     <div class="time-tabs">
@@ -82,16 +82,16 @@
             </div>
 
             <!-- 百分比堆叠面积图 -->
-            <div class="chart-container" id="stackedChart">
+            <div class="chart-container anim-entrance" id="stackedChart">
                 <svg id="chartSvg"></svg>
                 <div class="chart-empty" id="chartEmpty">暂无数据，开始记录你的心情吧</div>
             </div>
 
             <!-- 图例 -->
-            <div class="chart-legend" id="chartLegend"></div>
+            <div class="chart-legend anim-entrance" id="chartLegend"></div>
 
             <!-- 词云区 -->
-            <div class="wordcloud-section">
+            <div class="wordcloud-section anim-entrance">
                 <h3 class="section-title">情绪关键词</h3>
                 <div class="wordcloud-container" id="wordcloud">
                     <div class="wordcloud-empty" id="wordcloudEmpty">本周还没记录哦，期待你的心情故事</div>
@@ -101,7 +101,7 @@
     </main>
 
     <!-- 宠物吉祥物悬浮区 -->
-    <div class="pet-mascot" id="petMascot">
+    <div class="pet-mascot anim-entrance" id="petMascot">
         <div class="pet-container" id="petContainer">
             <div class="pet-img-box" id="petArt" data-class="pet-img-mascot"></div>
             <div class="pet-bubble" id="petBubble"></div>

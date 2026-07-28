@@ -2,6 +2,39 @@
    情绪日记 - 设计令牌与全局样式
    ======================================== */
 
+/* ========================================
+   宠物弹跳入场
+   ======================================== */
+
+@keyframes petBounce {
+    0%   { opacity: 0; transform: scale(0) translateY(0); }
+    50%  { opacity: 1; transform: scale(1.25) translateY(-18px); }
+    70%  { opacity: 1; transform: scale(0.85) translateY(6px); }
+    85%  { opacity: 1; transform: scale(1.05) translateY(-3px); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes petLand {
+    0%   { transform: scale(1); }
+    40%  { transform: scale(0.75, 1.15); }
+    60%  { transform: scale(1.08, 0.95); }
+    100% { transform: scale(1); }
+}
+
+.pet-mascot.anim-entrance {
+    animation: petBounce 0.85s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation-delay: 0.50s;
+}
+
+.pet-mascot.anim-entrance .pet-container {
+    animation: petLand 0.45s ease-out both;
+    animation-delay: 0.96s;
+}
+
+/* ========================================
+   设计令牌
+   ======================================== */
+
 :root {
     /* 情绪色彩 — 低饱和马卡龙色系 */
     --mood-happy: #F9CCB9;
@@ -104,6 +137,43 @@
     --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.3);
     --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.15), 0 1px 2px rgba(0, 0, 0, 0.15);
 }
+
+/* ========================================
+   入场动画 — 卡片依次滑入
+   ======================================== */
+
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(24px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.anim-entrance {
+    animation: fadeInUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 顶部导航 */
+.app-header        { animation-delay: 0.05s; }
+
+/* 左栏依次入场 */
+.greeting          { animation-delay: 0.10s; }
+.mood-sliders      { animation-delay: 0.18s; }
+.save-section      { animation-delay: 0.26s; }
+.pet-comment       { animation-delay: 0.34s; }
+
+/* 右栏依次入场 */
+.chart-header      { animation-delay: 0.15s; }
+.chart-container   { animation-delay: 0.22s; }
+.chart-legend      { animation-delay: 0.29s; }
+.wordcloud-section { animation-delay: 0.36s; }
+
+/* 宠物吉祥物使用专属弹跳动画（见文件顶部 petBounce），此处不再设置 */
+/* .pet-mascot 的入场动画由自身上方的 .pet-mascot.anim-entrance 单独控制 */
 
 /* ========================================
    基础重置
