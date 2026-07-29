@@ -27,6 +27,7 @@
         loadTodayData();
         renderCharts();
         renderHistory();
+        renderMoodDiary();
         bindEvents();
     }
 
@@ -288,9 +289,10 @@
         // 更新评论
         updatePetComment();
 
-        // 更新图表和历史记录
+        // 更新图表、历史记录和心情日记
         renderCharts();
         renderHistory();
+        renderMoodDiary();
     }
 
     /**
@@ -403,6 +405,170 @@
         tabs.forEach(tab => {
             tab.classList.toggle('active', parseInt(tab.dataset.range) === state.currentTimeRange);
         });
+    }
+
+    // ==================== 心情日记 ====================
+
+    function renderMoodDiary() {
+        const content = document.getElementById('diaryContent');
+        const empty = document.getElementById('diaryEmpty');
+        if (!content) return;
+
+        const today = Storage.getDateString();
+        const entries = Storage.getAll().moods[today];
+        if (!entries) {
+            content.innerHTML = '<p class="diary-empty">记录今天的心情，我会帮你写一篇小日记～</p>';
+            return;
+        }
+
+        const entryList = Array.isArray(entries) ? entries : [entries];
+        const validEntries = entryList.filter(e => e && e.moods);
+        if (validEntries.length === 0) {
+            content.innerHTML = '<p class="diary-empty">记录今天的心情，我会帮你写一篇小日记～</p>';
+            return;
+        }
+
+        // 聚合今日情绪
+        const moodScores = {};
+        Storage.BASE_MOODS.forEach(m => {
+            const sum = validEntries.reduce((s, e) => s + (e.moods[m.id] || 0), 0);
+            moodScores[m.id] = Math.round(sum / validEntries.length);
+        });
+
+        const customAgg = {};
+        validEntries.forEach(e => {
+            (e.customMoods || []).forEach(cm => {
+                const name = (cm.name || '').trim();
+                if (!name) return;
+                if (!customAgg[name]) customAgg[name] = { value: 0, color: cm.color };
+                customAgg[name].value += (cm.value || 0);
+            });
+        });
+
+        const customList = Object.entries(customAgg).map(([name, cm]) => ({
+            name,
+            value: Math.round(cm.value / validEntries.length),
+            color: cm.color
+        }));
+
+        // 找到显著情绪（>0 且最高）
+        const allMoods = Storage.BASE_MOODS.map(m => ({
+            ...m,
+            value: moodScores[m.id]
+        })).filter(m => m.value > 0);
+
+        // 构建日记
+        const sentences = buildDiarySentences(moodScores, allMoods, customList, today, validEntries.length);
+
+        const countSuffix = validEntries.length > 1
+            ? `<span class="diary-date-sub">（共 ${validEntries.length} 次记录）</span>`
+            : '';
+
+        const now = new Date();
+        const m = now.getMonth() + 1;
+        const d = now.getDate();
+        const wd = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()];
+
+        content.innerHTML = `
+            <div class="diary-date">${m}月${d}日 星期${wd}${countSuffix}</div>
+            ${sentences.map(s => `<p class="diary-paragraph">${s}</p>`).join('')}
+            <div class="diary-summary">${generateDiarySummary(moodScores, allMoods, customList)}</div>
+        `;
+    }
+
+    function buildDiarySentences(moodScores, allMoods, customList, today, entryCount) {
+        const sentences = [];
+
+        // 第一句：整体情绪基调
+        const happy = moodScores.happy || 0;
+        const calm = moodScores.calm || 0;
+        const anxious = moodScores.anxious || 0;
+        const sad = moodScores.sad || 0;
+        const angry = moodScores.angry || 0;
+        const positive = happy + calm;
+        const negative = anxious + sad + angry;
+
+        if (positive === 0 && negative === 0) {
+            sentences.push('今天似乎格外平静，没有明显的情绪波动。');
+        } else if (positive > negative * 2) {
+            if (happy >= 7) sentences.push('今天<span class="diary-highlight">快乐</span>充盈心间，是闪闪发光的一天。');
+            else sentences.push('今天整体心情不错，<span class="diary-highlight">愉悦</span>感轻轻流淌。');
+        } else if (negative > positive * 2) {
+            if (sad >= 6) sentences.push('今天有些<span class="diary-highlight">低落</span>，心里像压着一片薄云。');
+            else if (anxious >= 6) sentences.push('今天<span class="diary-highlight">焦虑</span>感比较明显，思绪可能有点紧绷。');
+            else if (angry >= 6) sentences.push('今天<span class="diary-highlight">烦躁</span>的情绪占了上风。');
+            else sentences.push('今天的心情有些<span class="diary-highlight">沉重</span>，给自己一点空间吧。');
+        } else {
+            sentences.push('今天的情绪像调色盘一样，<span class="diary-highlight">百感交集</span>。');
+        }
+
+        // 第二句：具体情绪细节
+        const sortedMoods = allMoods.sort((a, b) => b.value - a.value);
+        if (sortedMoods.length > 0) {
+            const top = sortedMoods[0];
+            const moodTexts = sortedMoods.slice(0, 2).map(m => `${m.emoji}${m.name}（${m.value}分）`);
+            sentences.push(`最突出的情绪是${moodTexts.join('和')}。`);
+
+            // 自定义情绪
+            if (customList.length > 0) {
+                const topCustom = customList.sort((a, b) => b.value - a.value);
+                const customText = topCustom.slice(0, 2).map(cm =>
+                    `<span class="diary-highlight">"${escapeHtml(cm.name)}"</span>（${cm.value}分）`
+                ).join('和');
+                sentences.push(`你还记录了自定义情绪——${customText}，这让心情的刻画更加细腻。`);
+            }
+        }
+
+        // 第三句：对比或共勉
+        const yesterday = Storage.getMoodHistory(2);
+        if (yesterday.length >= 2 && yesterday[0] && yesterday[1]) {
+            const todayPos = positive;
+            const yestPos = (yesterday[1].happy || 0) + (yesterday[1].calm || 0);
+            const todayNeg = negative;
+            const yestNeg = (yesterday[1].anxious || 0) + (yesterday[1].sad || 0) + (yesterday[1].angry || 0);
+
+            if (todayPos > yestPos + 3) {
+                sentences.push('和昨天相比，开心的感觉增加了不少，真为你高兴。');
+            } else if (todayNeg > yestNeg + 3) {
+                sentences.push('相比昨天，今天的心情波动更大了些，没关系，起起伏伏才是生活。');
+            } else {
+                const hour = new Date().getHours();
+                if (hour < 12) sentences.push('新的一天才刚刚开始，保持这份感受，去享受接下来的时光吧。');
+                else if (hour < 18) sentences.push('下午时光静谧，不妨喝杯水，发发呆，让心情沉淀下来。');
+                else sentences.push('夜晚将至，希望这些记录能帮你更好地理解今天的自己。');
+            }
+        } else {
+            const hour = new Date().getHours();
+            if (hour < 12) sentences.push('新的一天，新的心情，愿这份记录陪你走过今日的每个时刻。');
+            else if (hour < 18) sentences.push('无论今天经历了什么，都值得被记录下来。');
+            else sentences.push('夜色渐深，把今天的心情安放在这里，明天又是崭新的一天。');
+        }
+
+        return sentences.slice(0, 4); // 最多4句
+    }
+
+    function generateDiarySummary(moodScores, allMoods, customList) {
+        const happy = moodScores.happy || 0;
+        const calm = moodScores.calm || 0;
+        const sad = moodScores.sad || 0;
+        const anxious = moodScores.anxious || 0;
+        const angry = moodScores.angry || 0;
+        const positive = happy + calm;
+        const negative = sad + anxious + angry;
+
+        if (positive === 0 && negative === 0) return '💭 今天一切如常，宁静也是一种美好的状态。';
+
+        if (positive >= 12) {
+            return '✨ 今天的正能量满满！快乐和平静是主旋律，记得把这份好心情分享给身边的人。';
+        } else if (positive >= 7) {
+            return '🌿 整体情绪偏正向，虽有小小波澜，但总体平稳。保持这样的节奏就很好。';
+        } else if (negative >= 12) {
+            return '🤗 今天似乎有些不容易，辛苦了。允许自己有情绪，明天太阳照常升起。';
+        } else if (negative >= 7) {
+            return '☁️ 情绪有些波动，不如做一点喜欢的事情来调节，比如听首歌、散散步。';
+        } else {
+            return '🎨 今天是多彩的一天，好情绪和坏情绪交织，这就是生活真实的模样。';
+        }
     }
 
     // ==================== 历史记录 ====================
@@ -543,6 +709,7 @@
                 showToast('记录已删除');
                 renderHistory();
                 renderCharts();
+                renderMoodDiary();
             } else {
                 showToast('删除失败，请重试');
             }
