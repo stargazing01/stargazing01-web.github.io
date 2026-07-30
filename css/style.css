@@ -851,16 +851,23 @@ body {
     position: relative;
     width: var(--pet-size);
     height: var(--pet-size);
-    background: var(--color-bg-card);
+    background: transparent;
     border-radius: var(--radius-full);
-    box-shadow: 0 6px 24px rgba(62, 54, 64, 0.1);
+    box-shadow: none;
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 2px solid var(--color-border-light);
+    border: 2px solid transparent;
     transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
     overflow: hidden;
     padding: 5px;
+}
+
+/* 暗色主题：白底素材无法融入深色背景，保留圆形底托 */
+[data-theme="dark"] .pet-container {
+    background: var(--color-bg-card);
+    border-color: var(--color-border-light);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
 }
 
 .pet-container::after {

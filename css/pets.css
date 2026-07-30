@@ -39,6 +39,28 @@
     filter: drop-shadow(0 2px 4px rgba(0,0,0,0.08));
 }
 
+/* 浅色主题：素材白底用 multiply 混合融入页面底色，视觉上去掉白底 */
+.pet-img,
+.pet-gif-overlay,
+.pet-select-avatar img,
+.pet-switch-item img {
+    mix-blend-mode: multiply;
+}
+
+/* multiply 下方形投影会显形，浅色主题下去掉投影 */
+.pet-img,
+.pet-select-avatar img {
+    filter: none;
+}
+
+/* 暗色主题：multiply 会使主体发黑，改回普通混合（容器保留圆形底托） */
+[data-theme="dark"] .pet-img,
+[data-theme="dark"] .pet-gif-overlay,
+[data-theme="dark"] .pet-select-avatar img,
+[data-theme="dark"] .pet-switch-item img {
+    mix-blend-mode: normal;
+}
+
 /* 圆形头像用 cover 裁切展示宠物脸部 */
 .pet-img-greeting,
 .pet-img-comment {
