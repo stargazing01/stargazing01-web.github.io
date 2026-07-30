@@ -283,6 +283,7 @@ const PetSystem = (() => {
             setPetSilent(activePetId);
         }
         loadPetPosition();
+        initInteractionHint();
     }
 
     function setPetSilent(petId) {
@@ -380,6 +381,7 @@ const PetSystem = (() => {
     function handleClick() {
         const now = Date.now();
         lastInteraction = now;
+        markInteracted();
         resetIdleTimer();
 
         // 1分钟点击计数窗口
@@ -494,10 +496,11 @@ const PetSystem = (() => {
 
     // ==================== 气泡 ====================
 
-    function showBubble(text) {
+    function showBubble(text, isLong) {
         const bubble = document.getElementById('petBubble');
         if (!bubble || !text) return;
         bubble.textContent = text;
+        bubble.classList.toggle('long', !!isLong);
         bubble.classList.add('show');
     }
 
@@ -628,6 +631,7 @@ const PetSystem = (() => {
             if (isDragging) {
                 clampPetInViewport();
                 savePetPosition();
+                markInteracted();
             }
             isDragging = false;
             document.removeEventListener('mousemove', onMouseMove);
@@ -666,6 +670,7 @@ const PetSystem = (() => {
         const panel = document.getElementById('petSwitchPanel');
         const mascot = document.getElementById('petMascot');
         if (!panel) return;
+        markInteracted();
         switchPanelVisible = !switchPanelVisible;
         panel.classList.toggle('show', switchPanelVisible);
         updateSwitchPanel();
@@ -722,6 +727,33 @@ const PetSystem = (() => {
 
         const pool = comments[maxMood.k] || comments.calm;
         return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    // ==================== 互动引导提示 ====================
+
+    const HINT_TEXT = '点我一下试试～长按可以换伙伴，还能把我拖到别的地方哦';
+
+    /** 用户首次互动后调用：永久关闭引导 */
+    function markInteracted() {
+        if (Storage.getSettings().petInteracted) return;
+        Storage.saveSettings({ petInteracted: true });
+        const mascot = document.getElementById('petMascot');
+        if (mascot) mascot.classList.remove('hint-pulse');
+    }
+
+    /** 未互动过时：启动呼吸光圈，并定时冒泡提示 */
+    function initInteractionHint() {
+        if (Storage.getSettings().petInteracted) return;
+        const mascot = document.getElementById('petMascot');
+        if (mascot) mascot.classList.add('hint-pulse');
+        // 页面加载后 3 秒第一次提示，45 秒后若仍未互动再提醒一次
+        [3000, 45000].forEach(delay => {
+            setTimeout(() => {
+                if (Storage.getSettings().petInteracted) return;
+                showBubble(HINT_TEXT, true);
+                setTimeout(hideBubble, 5000);
+            }, delay);
+        });
     }
 
     // ==================== 空闲计时 ====================

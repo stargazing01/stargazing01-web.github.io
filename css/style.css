@@ -847,6 +847,31 @@ body {
     transform: translateY(-2px);
 }
 
+/* 呼吸光圈：引导新用户发现可互动，首次互动后移除 */
+.pet-mascot::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: var(--pet-size);
+    height: var(--pet-size);
+    transform: translateX(-50%);
+    border-radius: var(--radius-full);
+    border: 2px solid var(--color-accent);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.pet-mascot.hint-pulse::before {
+    animation: hintPulse 2.4s ease-out infinite;
+}
+
+@keyframes hintPulse {
+    0%   { opacity: 0.55; transform: translateX(-50%) scale(1); }
+    70%  { opacity: 0.12; }
+    100% { opacity: 0; transform: translateX(-50%) scale(1.55); }
+}
+
 .pet-container {
     position: relative;
     width: var(--pet-size);
@@ -945,6 +970,13 @@ body {
 .pet-bubble.show {
     opacity: 1;
     transform: translateY(0) scale(1);
+}
+
+/* 长文本气泡：允许换行 */
+.pet-bubble.long {
+    white-space: normal;
+    width: 190px;
+    text-align: left;
 }
 
 .pet-name {
