@@ -273,6 +273,10 @@ const PetSystem = (() => {
 
     function init(callback) {
         onStateChange = callback;
+        // 演示/测试用：访问 ?resetHint 重置互动引导提示
+        if (new URLSearchParams(location.search).has('resetHint')) {
+            Storage.saveSettings({ petInteracted: false });
+        }
         const activePetId = Storage.getActivePet();
         const hasVisited = Storage.getSettings().hasVisited;
         if (!hasVisited) {
