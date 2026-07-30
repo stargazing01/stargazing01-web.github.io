@@ -501,6 +501,11 @@ const PetSystem = (() => {
         if (!bubble || !text) return;
         bubble.textContent = text;
         bubble.classList.toggle('long', !!isLong);
+        // 宠物靠近屏幕顶部时气泡改为向下展示，避免溢出可视区域
+        const mascot = document.getElementById('petMascot');
+        if (mascot) {
+            bubble.classList.toggle('below', mascot.getBoundingClientRect().top < 140);
+        }
         bubble.classList.add('show');
     }
 
