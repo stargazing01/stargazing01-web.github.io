@@ -6,7 +6,8 @@
     left: 0;
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
+    object-position: center center;
     pointer-events: none;
     z-index: 10;
     border-radius: inherit;
@@ -39,9 +40,9 @@
     filter: drop-shadow(0 2px 4px rgba(0,0,0,0.08));
 }
 
-/* 浅色主题：素材白底用 multiply 混合融入页面底色，视觉上去掉白底 */
+/* 浅色主题：静态素材白底用 multiply 混合融入页面底色，视觉上去掉白底
+   （注意：动图视频背景非纯白，multiply 会与下层静态图叠乘产生重影，故视频不参与） */
 .pet-img,
-.pet-gif-overlay,
 .pet-select-avatar img,
 .pet-switch-item img {
     mix-blend-mode: multiply;
@@ -55,7 +56,6 @@
 
 /* 暗色主题：multiply 会使主体发黑，改回普通混合（容器保留圆形底托） */
 [data-theme="dark"] .pet-img,
-[data-theme="dark"] .pet-gif-overlay,
 [data-theme="dark"] .pet-select-avatar img,
 [data-theme="dark"] .pet-switch-item img {
     mix-blend-mode: normal;
