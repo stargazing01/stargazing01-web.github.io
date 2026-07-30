@@ -159,16 +159,16 @@ const PetSystem = (() => {
         }
     };
 
-    /** 各宠物对应的 GIF 动图 */
+    /** 各宠物对应的动图（MP4视频） */
     const PET_GIFS = {
-        cat: 'cat_anim.gif',
-        dog: 'dog_anim.gif',
-        jellyfish: 'jellyfish_anim.gif',
+        cat: 'cat_anim.mp4',
+        dog: 'dog_anim.mp4',
+        jellyfish: 'jellyfish_anim.mp4',
         hedgehog: {
-            roll: 'hedgehog_roll.gif',   // 打滚动图（正常点击）
-            curl: 'hedgehog_curl.gif'    // 缩球动图（快速点击）
+            roll: 'hedgehog_roll.mp4',   // 打滚动图（正常点击）
+            curl: 'hedgehog_curl.mp4'    // 缩球动图（快速点击）
         },
-        penguin: 'penguin_anim.gif'
+        penguin: 'penguin_anim.mp4'
     };
 
     const STATE = {
@@ -188,6 +188,7 @@ const PetSystem = (() => {
     let lastInteraction = Date.now();
     let onStateChange = null;
     let pendingPetId = null;
+    let hedgehogCooldownUntil = 0;
 
     // ==================== 渲染函数 ====================
 
@@ -316,41 +317,64 @@ const PetSystem = (() => {
     function getCurrentPet() { return currentPet; }
 
     /**
-     * 在宠物容器上播放 GIF 动图
-     * @param {string} gifSrc - GIF 文件名
-     * @param {number} duration - 播放时长（ms），之后开始淡出
+     * 在宠物容器上播放动图视频
+     * @param {string} videoSrc - 视频文件名
+     * @param {number} duration - 最大播放时长（ms），之后强制淡出
      */
-    function playGif(gifSrc, duration = 2000) {
+    function playGif(videoSrc, maxDuration = 12000) {
         const petContainer = document.getElementById('petContainer');
-        if (!petContainer || !gifSrc) return;
+        if (!petContainer || !videoSrc) return;
 
         // 移除之前的动图覆盖层
         const existing = petContainer.querySelector('.pet-gif-overlay');
         if (existing) existing.remove();
 
-        const gif = document.createElement('img');
-        gif.src = IMG_PATH + gifSrc;
-        gif.className = 'pet-gif-overlay';
-        gif.draggable = false;
-        // 加载失败静默忽略
-        gif.onerror = function () { gif.remove(); };
-        petContainer.appendChild(gif);
+        const video = document.createElement('video');
+        video.className = 'pet-gif-overlay';
+        video.muted = true;
+        video.playsInline = true;
+        video.loop = false;
+        video.preload = 'auto';
+        video.src = IMG_PATH + videoSrc;
+
+        video.onerror = () => {
+            const toast = document.getElementById('toast');
+            if (toast) {
+                toast.textContent = '视频加载失败: ' + videoSrc;
+                toast.classList.add('show');
+                setTimeout(() => toast.classList.remove('show'), 2000);
+            }
+            video.remove();
+        };
+
+        const fadeOut = () => {
+            if (!video.parentNode) return;
+            video.classList.add('anim-out');
+            setTimeout(() => {
+                if (video.parentNode) video.remove();
+            }, 600);
+        };
+        // 视频自然播完后再淡出
+        video.onended = fadeOut;
+
+        petContainer.appendChild(video);
 
         // 强制重排以触发进场动画
-        void gif.offsetWidth;
-        gif.classList.add('anim-in');
+        void video.offsetWidth;
+        video.classList.add('anim-in');
 
-        // 播放完成后淡出并移除
+        // 尝试播放（在点击事件内调用，属于用户手势，通常允许）
+        const playPromise = video.play();
+        if (playPromise !== undefined) {
+            playPromise.catch(() => {});
+        }
+
+        // 安全兜底：超长未结束则强制淡出
         setTimeout(() => {
-            gif.classList.add('anim-out');
-            gif.addEventListener('transitionend', () => {
-                if (gif.parentNode) gif.remove();
-            });
-            // 兜底清理
-            setTimeout(() => {
-                if (gif.parentNode) gif.remove();
-            }, 600);
-        }, duration);
+            if (video.parentNode && !video.ended) {
+                fadeOut();
+            }
+        }, maxDuration);
     }
 
     function handleClick() {
@@ -358,6 +382,7 @@ const PetSystem = (() => {
         lastInteraction = now;
         resetIdleTimer();
 
+        // 1分钟点击计数窗口
         if (now - (clickTimer || 0) < 60000) {
             clickCount++;
         } else {
@@ -365,33 +390,40 @@ const PetSystem = (() => {
             clickTimer = now;
         }
 
-        // 刺猬：根据每分钟点击频率播放不同动图
+        // 刺猬特殊逻辑
         if (currentPet && currentPet.id === 'hedgehog') {
+            // 5分钟冷却期内不再播放动图
+            if (now < hedgehogCooldownUntil) {
+                return;
+            }
             if (clickCount > 5) {
-                // 每分钟超过 5 次 → 缩球动图 + REFUSE 状态
-                playGif(PET_GIFS.hedgehog.curl, 2500);
+                // 播放缩球动图（刺猬2），进入5分钟冷却
+                playGif(PET_GIFS.hedgehog.curl);
                 setStateInternal(STATE.REFUSE);
+                hedgehogCooldownUntil = now + 300000; // 5分钟
                 clickCount = 0;
-                clickTimer = 0;  // 重置计时窗口
+                clickTimer = 0;
                 setTimeout(() => {
                     if (currentState === STATE.REFUSE) setStateInternal(STATE.IDLE);
                 }, 2500);
                 return;
             }
-            // 正常点击 → 打滚动图，继续进入 LIGHT 状态
-            playGif(PET_GIFS.hedgehog.roll, 2000);
-        } else if (currentPet) {
-            // 其他宠物：每次点击播放对应动图
-            playGif(PET_GIFS[currentPet.id], 2000);
-        }
-
-        if (clickCount > 5) {
-            setStateInternal(STATE.REFUSE);
-            clickCount = 0;
+            // 正常点击：播放打滚动图（刺猬1）
+            playGif(PET_GIFS.hedgehog.roll);
+            setStateInternal(STATE.LIGHT);
+            showBubble(getQuote(STATE.LIGHT));
             setTimeout(() => {
-                if (currentState === STATE.REFUSE) setStateInternal(STATE.IDLE);
+                if (Date.now() - lastInteraction > 2000 && currentState === STATE.LIGHT) {
+                    setStateInternal(STATE.IDLE);
+                    hideBubble();
+                }
             }, 2500);
             return;
+        }
+
+        // 其他宠物：每次点击播放对应动图
+        if (currentPet) {
+            playGif(PET_GIFS[currentPet.id]);
         }
 
         setStateInternal(STATE.LIGHT);
